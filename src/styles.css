@@ -94,3 +94,6 @@ button:disabled{cursor:not-allowed}
 .orientation-compass line {stroke:var(--axis-color);stroke-width:2.5;}
 .orientation-compass g circle {fill:var(--axis-color);}
 .orientation-compass text {fill:#111820;text-anchor:middle;font:700 12px ui-monospace,monospace;}
+.draw-cut-lasso polyline,.draw-cut-lasso line {stroke:#ff6b64;stroke-width:2;fill:none;}
+.draw-cut-lasso circle {fill:#ff6b64;stroke:#fff;stroke-width:1;}
+.draw-cut-tool button[aria-pressed=true] {border-color:var(--teal);color:var(--teal);}

@@ -1,3 +1,4 @@
+import DrawCutTool from './DrawCutTool';
 import {PROJECT_VERSION,resizeObject} from './coordinates';
 import OrientationCompass from './OrientationCompass';
 import AxisHighlight from './AxisHighlight';
@@ -20,7 +21,7 @@ import HoleTool from './HoleTool';
 import SolidPatchTool from './SolidPatchTool';
 type CreatorMode = 'text' | 'gear' | 'thread';
 
-const APP_VERSION = '0.1.15';
+const APP_VERSION = '0.1.16';
 type UpdateResult = { status: 'available' | 'current' | 'unavailable' | 'error'; message?: string; currentVersion?: string; latestVersion?: string; title?: string; notes?: string; url?: string };
 type UpdateBridge = { check: () => Promise<UpdateResult>; openRelease: () => Promise<void> };
 type FileBridge = {
@@ -163,6 +164,8 @@ export default function App() {
   const [cutAxis, setCutAxis] = useState<'x' | 'y' | 'z'>('z');
   const [cutPosition, setCutPosition] = useState(0);
   const [cutMode, setCutMode] = useState(false);
+  const [drawCutObjectId,setDrawCutObjectId]=useState<string|null>(null);
+  useEffect(()=>{if(selectedIds.length!==1||selectedIds[0]!==drawCutObjectId)setDrawCutObjectId(null);},[selectedIds,drawCutObjectId]);
   const [solidObjectId,setSolidObjectId]=useState<string|null>(null);
   useEffect(()=>{if(selectedIds.length!==1 || selectedIds[0]!==solidObjectId)setSolidObjectId(null);},[selectedIds,solidObjectId]);
   const [holeObjectId,setHoleObjectId]=useState<string|null>(null);
@@ -170,7 +173,7 @@ export default function App() {
   const [status, setStatus] = useState('Bereit · Maße in mm');
   const [busy, setBusy] = useState(false);
   const [projectName, setProjectName] = useState('Unbenanntes Projekt');
-  useEffect(()=>{setActiveField(null);},[selectedIds,holeObjectId,solidObjectId,cutMode]);
+  useEffect(()=>{setActiveField(null);},[selectedIds,holeObjectId,solidObjectId,drawCutObjectId,cutMode]);
   const selected = objects.find(o => o.id === selectedIds[0]);
   objectsRef.current = objects;
   selectedIdRef.current = selectedIds[0];
@@ -436,7 +439,7 @@ export default function App() {
     const groupedSelection = selectedObjects.length > 1 && selectedObjects.every(obj=>obj.groupId && obj.groupId===selectedObjects[0].groupId);
     const activeMesh = selectedObjects.length===1 ? (selectedObjects[0].groupId ? visualGroupMapRef.current.get(selectedObjects[0].groupId!) : meshMapRef.current.get(selectedObjects[0].id)) : undefined;
     if (gizmo) {
-      if(holeObjectId || solidObjectId){gizmo.detach();return;}
+      if(holeObjectId || solidObjectId || drawCutObjectId){gizmo.detach();return;}
       if (cutMode) {
         const handle = cutHandleRef.current;
         if (handle && selectedObjects.length === 1) {
@@ -468,7 +471,7 @@ export default function App() {
         else if (activeMesh) { gizmo.attach(activeMesh); gizmo.setMode(transformMode); } else gizmo.detach();
       }
     }
-  }, [objects, selectedIds, transformMode, cutMode, cutAxis, cutPosition,holeObjectId,solidObjectId]);
+  }, [objects, selectedIds, transformMode, cutMode, cutAxis, cutPosition,holeObjectId,solidObjectId,drawCutObjectId]);
 
   useEffect(() => {
     const scene=sceneRef.current; if(!scene)return;
@@ -978,7 +981,7 @@ export default function App() {
         if (event.key === 'Escape') { setSettingsOpen(false); setCreatorMode(null); }
         return;
       }
-      if(holeObjectId || solidObjectId){if(event.key==='Escape'){event.preventDefault();setHoleObjectId(null);setSolidObjectId(null);}return;}
+      if(holeObjectId || solidObjectId || drawCutObjectId){if(event.key==='Escape'){event.preventDefault();setHoleObjectId(null);setSolidObjectId(null);setDrawCutObjectId(null);}return;}
       if ((event.ctrlKey || event.metaKey) && !event.altKey && ['c', 'x', 'v'].includes(event.key.toLowerCase())) {
         event.preventDefault();
         if (event.repeat) return;
@@ -1005,7 +1008,7 @@ export default function App() {
     const onClipboard = (event: ClipboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (['INPUT','TEXTAREA','SELECT'].includes(target.tagName) || target.isContentEditable)) return;
-      if (settingsOpen || creatorMode || busy || holeObjectId || solidObjectId) return;
+      if (settingsOpen || creatorMode || busy || holeObjectId || solidObjectId || drawCutObjectId) return;
       event.preventDefault();
       if (event.type === 'paste') pasteSelection();
       else copySelection(event.type === 'cut');
@@ -1020,7 +1023,7 @@ export default function App() {
       window.removeEventListener('cut', onClipboard);
       window.removeEventListener('paste', onClipboard);
     };
-  }, [subtract, cutAtPlane, selectedIds, historyVersion, projectName, settingsOpen, creatorMode, busy,holeObjectId,solidObjectId]);
+  }, [subtract, cutAtPlane, selectedIds, historyVersion, projectName, settingsOpen, creatorMode, busy,holeObjectId,solidObjectId,drawCutObjectId]);
 
   const saveProject = () => {
     const project = { format: '3dmaker-project', version: PROJECT_VERSION, name: projectName, objects };
@@ -1238,6 +1241,7 @@ export default function App() {
         <div className="tool-section">
           <div className="section-label">{t("geometry")}</div>
           <button className="wide-tool" disabled={busy} onClick={subtract}><span className="cut-symbol">−</span><span><strong>{t("cut")}</strong><small>Ziel minus Schneidkörper</small></span><kbd>H</kbd></button>
+          <button className="wide-tool" disabled={busy||selectedIds.length!==1||!!holeObjectId||!!solidObjectId||!!drawCutObjectId} onClick={()=>{setCutMode(false);setDrawCutObjectId(selectedIds[0]);}}><span className="cut-symbol">✎</span><span><strong>Ausschnitt zeichnen</strong><small>Freihand oder Polygon · durch den Körper</small></span></button>
           <p className="hint">Erst das Werkstück wählen, dann mit Umschalt-Klick den Körper für das Loch.</p>
           <div className="section-label">{t("cutPlane")}</div>
           <button className={`wide-tool ${cutMode ? 'active' : ''}`} aria-pressed={cutMode} onClick={() => setCutMode(previous => { const next = !previous; setStatus(next ? 'Schnittmodus aktiv · Orange Linie zeigt die Schnittebene.' : 'Schnittmodus beendet.'); return next; })}><span className="cut-symbol">✂</span><span><strong>{cutMode ? t("cutOn") : t("cutOff")}</strong><small>Orange Schnittebene ein-/ausblenden</small></span><kbd>C</kbd></button>
@@ -1264,7 +1268,10 @@ export default function App() {
         </div>
         <div className="viewport" ref={hostRef} onDragOver={onDragOver} onDrop={onDrop}>
           <div className="viewport-badge">XY Boden · Z ↑ <span>·</span> MM</div>
-          {selected && !holeObjectId && !solidObjectId && <div className="transform-readout"><strong>{transformMode === 'scale' ? 'SKALIERUNG LIVE' : transformMode === 'rotate' ? 'DREHUNG LIVE' : 'POSITION LIVE'}</strong>{transformMode === 'scale' ? <div>{['X','Y','Z'].map((axis, i) => <span key={axis}>{axis}: <b>{(liveTransform?.dimensions[i] ?? selected.dimensions[i] * selected.scale[i]).toFixed(2)} mm</b> <em>{(liveTransform?.delta[i] ?? 0) >= 0 ? '+' : ''}{(liveTransform?.delta[i] ?? 0).toFixed(2)} mm</em></span>)}</div> : transformMode === 'rotate' ? <div>{['X','Y','Z'].map((axis, i) => <span key={axis}>{axis}: <b>{(liveTransform?.rotation[i] ?? selected.rotation[i]).toFixed(1)}°</b></span>)}</div> : <div>{['X','Y','Z'].map((axis, i) => <span key={axis}>{axis}: <b>{selected.position[i].toFixed(2)} mm</b></span>)}</div>}</div>}
+          {selected && !holeObjectId && !solidObjectId && !drawCutObjectId && <div className="transform-readout"><strong>{transformMode === 'scale' ? 'SKALIERUNG LIVE' : transformMode === 'rotate' ? 'DREHUNG LIVE' : 'POSITION LIVE'}</strong>{transformMode === 'scale' ? <div>{['X','Y','Z'].map((axis, i) => <span key={axis}>{axis}: <b>{(liveTransform?.dimensions[i] ?? selected.dimensions[i] * selected.scale[i]).toFixed(2)} mm</b> <em>{(liveTransform?.delta[i] ?? 0) >= 0 ? '+' : ''}{(liveTransform?.delta[i] ?? 0).toFixed(2)} mm</em></span>)}</div> : transformMode === 'rotate' ? <div>{['X','Y','Z'].map((axis, i) => <span key={axis}>{axis}: <b>{(liveTransform?.rotation[i] ?? selected.rotation[i]).toFixed(1)}°</b></span>)}</div> : <div>{['X','Y','Z'].map((axis, i) => <span key={axis}>{axis}: <b>{selected.position[i].toFixed(2)} mm</b></span>)}</div>}</div>}
+          {selected&&selected.id===drawCutObjectId&&sceneRef.current&&cameraRef.current&&controlsRef.current&&meshMapRef.current.get(selected.id)&&<DrawCutTool object={selected} scene={sceneRef.current} camera={cameraRef.current} controls={controlsRef.current} mesh={meshMapRef.current.get(selected.id)!} onClose={()=>setDrawCutObjectId(null)} onApply={(geometryData,dimensions)=>{
+            const id=selected.id;setObjects(previous=>previous.map(obj=>obj.id===id?{...obj,type:'custom',geometryData,dimensions:dimensions as [number,number,number]}:obj));setDrawCutObjectId(null);setStatus('Gezeichneter Ausschnitt übernommen. Strg+Z macht den Schnitt rückgängig.');
+          }}/>}
           {selected && selected.id===holeObjectId && sceneRef.current && cameraRef.current && controlsRef.current && meshMapRef.current.get(selected.id) && <HoleTool onSolidMode={()=>{setHoleObjectId(null);setSolidObjectId(selected.id);}} object={selected} scene={sceneRef.current} camera={cameraRef.current} controls={controlsRef.current} mesh={meshMapRef.current.get(selected.id)!} onClose={()=>setHoleObjectId(null)} onApply={(geometryData,dimensions)=>{
             const id=selected.id;
             setObjects(previous=>previous.map(obj=>obj.id===id?{...obj,type:'custom',geometryData,dimensions:dimensions as [number,number,number]}:obj));
@@ -1275,7 +1282,7 @@ export default function App() {
             setSolidObjectId(null);setStatus('Markierter Durchgang durch einen vereinigten Verschlusskörper geschlossen. Strg+Z macht die Änderung rückgängig.');
           }} />}
           <div className="drop-hint">STL / OBJ / .3dmaker hier ablegen</div>
-          {selected&&activeField&&!holeObjectId&&!solidObjectId&&sceneRef.current&&meshMapRef.current.get(selected.id)&&<><AxisHighlight scene={sceneRef.current} mesh={meshMapRef.current.get(selected.id)!} field={activeField}/><div className={`axis-focus axis-${['x','y','z'][activeField.axis]}`} role="status" data-axis={['X','Y','Z'][activeField.axis]}>{['X','Y','Z'][activeField.axis]} · {activeField.kind==='position'?'Weltachse · Verschieben':activeField.kind==='rotation'?'Drehachse · Euler XYZ':`Lokale Achse · ${activeField.kind==='dimensions'?'Abmessung':'Skalierung'}${uniformScale?' · proportional':''}`}</div></>}
+          {selected&&activeField&&!holeObjectId&&!solidObjectId&&!drawCutObjectId&&sceneRef.current&&meshMapRef.current.get(selected.id)&&<><AxisHighlight scene={sceneRef.current} mesh={meshMapRef.current.get(selected.id)!} field={activeField}/><div className={`axis-focus axis-${['x','y','z'][activeField.axis]}`} role="status" data-axis={['X','Y','Z'][activeField.axis]}>{['X','Y','Z'][activeField.axis]} · {activeField.kind==='position'?'Weltachse · Verschieben':activeField.kind==='rotation'?'Drehachse · Euler XYZ':`Lokale Achse · ${activeField.kind==='dimensions'?'Abmessung':'Skalierung'}${uniformScale?' · proportional':''}`}</div></>}
           {sceneReady&&cameraRef.current&&controlsRef.current&&<OrientationCompass camera={cameraRef.current} controls={controlsRef.current}/>}
           {objects.length === 0 && <div className="empty-viewport">Erstelle links deinen ersten Körper.</div>}
         </div>
@@ -1304,7 +1311,7 @@ export default function App() {
           <VectorFields minimum={0.1} title="ABMESSUNGEN MM · LOKALE ACHSEN" labels={['X', 'Y', 'Z']} activeAxis={activeField?.kind==='dimensions'?activeField.axis:undefined} onFocusAxis={axis=>setActiveField({axis,kind:'dimensions'})} onBlurAxis={()=>setActiveField(null)} values={selected.dimensions} onChange={(i, v) => updateVector('dimensions', i, Math.max(0.1, v))} />
           <VectorFields minimum={0.01} title="SKALIERUNG ×" labels={['X', 'Y', 'Z']} activeAxis={activeField?.kind==='scale'?activeField.axis:undefined} onFocusAxis={axis=>setActiveField({axis,kind:'scale'})} onBlurAxis={()=>setActiveField(null)} values={selected.scale} onChange={(i, v) => updateVector('scale', i, Math.max(0.01, v))} />
           <div className="actual-dimensions"><span>LOKALE MAẞE INKL. SKALIERUNG</span><strong>{selected.dimensions.map((v, i) => `${(v * selected.scale[i]).toFixed(2)} mm`).join(' × ')}</strong></div>
-          <div className="selection-tools"><button disabled={busy || selectedIds.length!==1 || !!holeObjectId || !!solidObjectId} onClick={()=>{setCutMode(false);setHoleObjectId(selected.id);}}>Löcher markieren & schließen</button><button disabled={busy || selectedIds.length!==1 || !!holeObjectId || !!solidObjectId} onClick={()=>{setCutMode(false);setSolidObjectId(selected.id);}}>Armloch / Durchgang schließen</button><button disabled={busy || selectedIds.length !== 1} onClick={repairSelected} title="Doppelte/degenerierte Flächen entfernen und Normalen ausrichten; Löcher werden gemeldet">Mesh reparieren</button><button onClick={()=>exportStl(true)}>Auswahl als STL</button><button onClick={()=>{
+          <div className="selection-tools"><button disabled={busy || selectedIds.length!==1 || !!holeObjectId || !!solidObjectId || !!drawCutObjectId} onClick={()=>{setCutMode(false);setDrawCutObjectId(selected.id);}}>Ausschnitt zeichnen</button><button disabled={busy || selectedIds.length!==1 || !!holeObjectId || !!solidObjectId || !!drawCutObjectId} onClick={()=>{setCutMode(false);setHoleObjectId(selected.id);}}>Löcher markieren & schließen</button><button disabled={busy || selectedIds.length!==1 || !!holeObjectId || !!solidObjectId || !!drawCutObjectId} onClick={()=>{setCutMode(false);setSolidObjectId(selected.id);}}>Armloch / Durchgang schließen</button><button disabled={busy || selectedIds.length !== 1} onClick={repairSelected} title="Doppelte/degenerierte Flächen entfernen und Normalen ausrichten; Löcher werden gemeldet">Mesh reparieren</button><button onClick={()=>exportStl(true)}>Auswahl als STL</button><button onClick={()=>{
             const selectedObjects=objects.filter(o=>selectedIds.includes(o.id)).map(o=>({...o,groupId:undefined}));
             downloadFile('Auswahl.3dmaker',JSON.stringify({format:'3dmaker-project',version:PROJECT_VERSION,name:'Auswahl',objects:selectedObjects}), 'application/json');
           }}>Auswahl als Projekt</button></div><div className="property-actions"><button className="secondary full-button" onClick={() => setObjects(prev => [...prev, { ...selected, groupId: undefined, id: makeId(), name: `${selected.name} Kopie`, position: [selected.position[0] + 10, selected.position[1] + 10, selected.position[2]], geometryData: selected.geometryData ? { positions: [...selected.geometryData.positions], indices: selected.geometryData.indices ? [...selected.geometryData.indices] : null } : undefined }])}>{t("duplicate")}</button><button className="danger" onClick={() => { setObjects(prev => prev.filter(o => o.id !== selected.id)); setSelectedIds(prev => prev.filter(id => id !== selected.id)); }}>{t("delete")}</button></div>

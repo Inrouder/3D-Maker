@@ -99,7 +99,18 @@ try {
   await page.waitForFunction(()=>document.querySelector('.solid-tool [role=status]')?.textContent?.includes('Gültige Vereinigung'),null,{timeout:60000});
   await page.getByRole('button',{name:'Verschluss übernehmen',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.statusbar')?.textContent?.includes('Markierter Durchgang'));
-  console.log('PASS: packaged Windows renderer, file handling, repair, boundary filling and thick passage union with offline WASM worker.');
+  await sendFile(meshFile);await page.waitForFunction(()=>document.querySelectorAll('.object-row').length===4);
+  await page.getByRole('button',{name:'Ausschnitt zeichnen',exact:true}).click();
+  await expect(page.locator('.draw-cut-tool [role=status]')).toContainText('Bereit.',{timeout:60000});
+  await page.getByRole('button',{name:'Punkte setzen',exact:true}).click();await page.getByRole('button',{name:'Werkzeug einklappen',exact:true}).click();
+  const cutRect=await page.locator('canvas').boundingBox();
+  for(const [x,y]of [[-.015,-.015],[.015,-.015],[0,.015]])await page.mouse.click(cutRect.x+(x+1)*cutRect.width/2,cutRect.y+(1-y)*cutRect.height/2);
+  await page.keyboard.press('Enter');await page.getByRole('button',{name:'Werkzeug ausklappen',exact:true}).click();
+  await expect(page.locator('.draw-cut-tool [role=status]')).toContainText('Vorschau:',{timeout:60000});
+  await page.getByRole('button',{name:'Ausschnitt übernehmen',exact:true}).click();
+  await expect(page.locator('.statusbar')).toContainText('Gezeichneter Ausschnitt übernommen');
+  console.log('PASS drawn through-cut with polygon, offline worker and apply');
+  console.log('PASS: packaged Windows renderer, file handling, repair, boundary filling, thick passage union and drawn through-cut with offline WASM workers.');
 }catch(error){
   console.error('SMOKE FAILURE',error);
   if(page){
